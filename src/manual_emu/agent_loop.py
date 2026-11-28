@@ -39,7 +39,7 @@ Rules:
   provided reference manual excerpts and runtime execution feedback.
 - NEVER reference any vendor-specific built-in peripheral classes.
 - Return complete, compilable C# files, each preceded by a `// FILE: <Name>.cs` marker inside a
-  ```csharp code block.
+  ```csharp code block. Output ONLY the code blocks, with concise code and no prose explanations.
 """
 
 
@@ -200,7 +200,20 @@ def _run_attempt(
     client: LLMClient,
 ) -> CandidateAttempt:
     temp = 0.2 if idx == 0 else min(0.7, 0.25 + 0.1 * idx)
-    resp = client.complete(system=SYSTEM_PROMPT, user=user_prompt, temperature=temp)
+    try:
+        resp = client.complete(system=SYSTEM_PROMPT, user=user_prompt, temperature=temp)
+    except Exception as exc:
+        return CandidateAttempt(
+            attempt_idx=idx,
+            files_changed={},
+            reports=[],
+            total_score=-1.0,
+            all_passed=False,
+            regressed=False,
+            prompt_tokens=0,
+            completion_tokens=0,
+            error=f"LLM completion error: {exc}",
+        )
     parsed = parse_csharp_files(resp.content, allowed_files=allowed)
     if not parsed:
         return CandidateAttempt(

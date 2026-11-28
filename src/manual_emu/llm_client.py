@@ -25,7 +25,7 @@ class LLMClient(Protocol):
         system: str,
         user: str,
         temperature: float = 0.2,
-        max_tokens: int = 4096,
+        max_tokens: int = 3072,
     ) -> LLMResponse: ...
 
 
@@ -37,19 +37,19 @@ class OpenAICompatClient:
         base_url: str = "http://127.0.0.1:8000/v1",
         api_key: str = "EMPTY",
         model: str = "Qwen/Qwen2.5-Coder-32B-Instruct",
-        timeout: float = 180.0,
+        timeout: float = 600.0,
     ) -> None:
         from openai import OpenAI
 
         self.model = model
-        self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
+        self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=1)
 
     def complete(
         self,
         system: str,
         user: str,
         temperature: float = 0.2,
-        max_tokens: int = 4096,
+        max_tokens: int = 3072,
     ) -> LLMResponse:
         resp = self._client.chat.completions.create(
             model=self.model,
