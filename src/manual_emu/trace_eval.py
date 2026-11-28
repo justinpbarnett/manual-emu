@@ -10,10 +10,17 @@ from manual_emu.renode_runner import RunResult
 
 _MMIO_LINE_RE = re.compile(
     r"\[(?:INFO|DEBUG|WARNING)\]\s+([A-Za-z0-9_]+):\s+"
-    r"(Read|Write)(?:Byte|Word|DoubleWord|QuadWord)?\s+"
+    r"(?:\[[^\]]+\]\s+)?"
+    r"(Read|Write)(?:Byte|Word|DoubleWord|QuadWord|UInt8|UInt16|UInt32|UInt64)?\s+"
     r"(?:from|to)\s+0x([0-9A-Fa-f]+)(?:\s*\([^)]*\))?,\s+"
     r"(?:returned|value)\s+0x([0-9A-Fa-f]+)"
 )
+
+_PERIPHERAL_ALIASES: dict[str, str] = {
+    "gpioporta": "gpioa",
+    "gpioportc": "gpioc",
+    "timer2": "tim2",
+}
 
 
 @dataclass(frozen=True)
@@ -65,9 +72,10 @@ def parse_mmio_trace(log_text: str) -> list[MmioEvent]:
         if not match:
             continue
         peripheral, op, offset_hex, value_hex = match.groups()
+        norm_peripheral = _PERIPHERAL_ALIASES.get(peripheral.lower(), peripheral.lower())
         events.append(
             MmioEvent(
-                peripheral=peripheral.lower(),
+                peripheral=norm_peripheral,
                 op=op.lower(),
                 offset=int(offset_hex, 16),
                 value=int(value_hex, 16),

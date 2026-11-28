@@ -82,6 +82,10 @@ class ManualIndex:
                 if tok in head_l:
                     score += 6.0
             if score > 0:
+                first_lines = [ln.strip() for ln in text_l.splitlines() if ln.strip()][:3]
+                dot_lines = sum(1 for ln in text_l.splitlines() if "....." in ln)
+                if any("contents" in ln for ln in first_lines) or dot_lines >= 5:
+                    score *= 0.1
                 scored.append((score, page))
 
         scored.sort(key=lambda item: (-item[0], item[1].page))

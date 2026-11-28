@@ -71,3 +71,22 @@ def test_evaluate_run_scores_pass_and_fail() -> None:
     assert len(rep_hung.polling_loops) == 1
     assert "Polling hang detected" in rep_hung.diagnosis
     assert "0x00" in rep_hung.diagnosis
+
+
+def test_parse_real_renode_uint32_and_alias_lines() -> None:
+    log = "\n".join(
+        [
+            "22:59:59.4469 [INFO] gpioPortA: [cpu: 0x80001AA] "
+            "ReadUInt32 from 0x4 (ConfigurationHigh), returned 0x0",
+            "22:59:59.4492 [INFO] usart1: [cpu: 0x80001BA] "
+            "WriteUInt32 to 0xC (Control1), value 0x0",
+            "23:00:28.4231 [INFO] timer2: [cpu: 0x800025E] "
+            "WriteUInt32 to 0x0 (Control1), value 0x1",
+        ]
+    )
+    events = parse_mmio_trace(log)
+    assert [(e.peripheral, e.op, e.offset, e.value) for e in events] == [
+        ("gpioa", "read", 0x04, 0x0),
+        ("usart1", "write", 0x0C, 0x0),
+        ("tim2", "write", 0x00, 0x1),
+    ]

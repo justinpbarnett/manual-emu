@@ -14,6 +14,10 @@ def test_clean_synthesized_code_passes() -> None:
         "}\n"
     )
     check_text(code, label="SynUsart1.cs")
+    check_text(
+        "RM0008 covers STM32F101xx and STM32F103xx USART_SR status register.",
+        label="rm0008",
+    )
 
 
 @pytest.mark.parametrize(
@@ -21,7 +25,9 @@ def test_clean_synthesized_code_passes() -> None:
     [
         "usart1: UART.STM32_UART @ sysbus 0x40013800",
         "public class Bad : STM32F1GPIOPort {}",
-        "using \"platforms/cpus/stm32f103.repl\"",
+        "public class Bad2 : STM32GPIOPort {}",
+        "rcc: Miscellaneous.STM32F4_RCC @ sysbus 0x40023800",
+        'using "platforms/cpus/stm32f103.repl"',
         "Antmicro.Renode.Peripherals.Timers.STM32F2_Timer",
     ],
 )

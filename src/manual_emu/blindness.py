@@ -12,10 +12,10 @@ class BlindnessViolation(ValueError):
 
 
 FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bSTM32_UART\b", re.I),
-    re.compile(r"\bSTM32F\d[A-Za-z0-9_]*", re.I),
-    re.compile(r"\bSTM32_IndependentWatchdog\b", re.I),
-    re.compile(r"platforms/cpus/stm32f103\.repl", re.I),
+    re.compile(r"\bSTM32_[A-Za-z0-9_]+\b", re.I),
+    re.compile(r"\bSTM32F\d+[A-Za-z0-9]*_[A-Za-z0-9_]+\b", re.I),
+    re.compile(r"\bSTM32(?:F\d+[A-Za-z0-9_]*)?GPIOPort\b", re.I),
+    re.compile(r"platforms/cpus/stm32[a-z0-9_]*\.repl", re.I),
     re.compile(r"stm32f103_oracle\.repl", re.I),
     re.compile(r"Antmicro\.Renode\.Peripherals\.[A-Za-z]+\.STM32", re.I),
 )

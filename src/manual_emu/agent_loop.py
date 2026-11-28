@@ -394,5 +394,11 @@ def synthesize_curriculum(
         with history_path.open("a") as f:
             f.write(json.dumps(record) + "\n")
         state_path.write_text(json.dumps(state, indent=2))
+        print(
+            f"[round {round_num:02d}/{max_rounds}] stage={target_spec.name} "
+            f"score={winner.total_score:.3f} accepted={accepted} "
+            f"passed={state['passed_stages']} err={winner.error}",
+            flush=True,
+        )
 
     return state

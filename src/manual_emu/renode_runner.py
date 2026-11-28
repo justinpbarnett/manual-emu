@@ -55,7 +55,7 @@ BENCHMARKS: dict[str, FirmwareSpec] = {
     "03_tim2_irq_uart": FirmwareSpec(
         name="03_tim2_irq_uart",
         elf_relpath="firmware/build/03_tim2_irq_uart.elf",
-        run_for="0:00:02",
+        run_for="0:00:05",
         peripherals=("rcc", "gpioa", "usart1", "tim2"),
         manual_queries=(
             "RCC_APB1ENR",
@@ -89,6 +89,14 @@ PERIPHERAL_MOUNT_SPEC: dict[str, tuple[str, str, str, str | None]] = {
         "IRQ -> nvic@37",
     ),
     "tim2": ("SynTim2.cs", "Synthesized.SynTim2", "sysbus <0x40000000, +0x400>", "IRQ -> nvic@28"),
+}
+
+ORACLE_PERIPHERAL_NAMES: dict[str, str] = {
+    "rcc": "rcc",
+    "gpioa": "gpioPortA",
+    "gpioc": "gpioPortC",
+    "usart1": "usart1",
+    "tim2": "timer2",
 }
 
 _CS_ERROR_RE = re.compile(r"(error CS\d+:|Compilation error|Could not compile|Exception)", re.I)
@@ -149,6 +157,7 @@ def build_resc_script(
     renode_log: Path,
     spec: FirmwareSpec,
     include_cs: list[Path] | None = None,
+    mode: str = "candidate",
 ) -> str:
     """Create a headless, deterministic Renode .resc execution script."""
     lines: list[str] = [f"logFile @{renode_log.resolve()}"]
@@ -169,16 +178,16 @@ def build_resc_script(
     for p in spec.peripherals:
         if p == "rcc":
             continue
-        lines.append(f"sysbus LogPeripheralAccess sysbus.{p} true")
+        renode_name = ORACLE_PERIPHERAL_NAMES.get(p, p) if mode == "oracle" else p
+        lines.append(f"sysbus LogPeripheralAccess sysbus.{renode_name} true")
 
-    lines.append("start")
     if spec.rx_inject:
         for delay, payload in spec.rx_inject:
-            lines.append(f'RunFor "{delay}"')
+            lines.append(f'emulation RunFor "{delay}"')
             for ch in payload.encode("utf-8"):
                 lines.append(f"sysbus.usart1 WriteChar 0x{ch:02X}")
-                lines.append('RunFor "0:00:00.01"')
-    lines.append(f'RunFor "{spec.run_for}"')
+                lines.append('emulation RunFor "0:00:00.01"')
+    lines.append(f'emulation RunFor "{spec.run_for}"')
     lines.append("quit")
     return "\n".join(lines) + "\n"
 
@@ -227,14 +236,22 @@ def run_renode(
         renode_log=renode_log,
         spec=spec,
         include_cs=include_cs,
+        mode=mode,
     )
     resc_path.write_text(resc_text)
 
-    cmd = [resolve_renode_bin(renode_bin), "--disable-xwt", "-e", f"i @{resc_path.resolve()}"]
+    cmd = [
+        resolve_renode_bin(renode_bin),
+        "--disable-xwt",
+        "--console",
+        "-e",
+        f"i @{resc_path.resolve()}",
+    ]
     timed_out = False
     try:
         proc = subprocess.run(
             cmd,
+            input="",
             capture_output=True,
             text=True,
             timeout=timeout_s,

@@ -5,9 +5,10 @@ You are synthesizing standalone Renode C# peripheral models that are compiled at
 ## Required namespaces & class conventions
 
 - Put all generated classes in namespace `Antmicro.Renode.Peripherals.Synthesized`.
-- Implement `IDoubleWordPeripheral` and `IProvidesRegisterCollection<DoubleWordRegisterCollection>` (and `IKnownSize` with `public long Size => 0x400;` when appropriate).
-- Constructor signature MUST be `public <ClassName>(IMachine machine)`.
-- Always call `Registers.Reset()` inside `public void Reset()`.
+- Inherit from `BasicDoubleWordPeripheral, IKnownSize` (which implements `IDoubleWordPeripheral`, `IProvidesRegisterCollection<DoubleWordRegisterCollection>`, `ReadDoubleWord`, `WriteDoubleWord`, and base `Reset()`).
+- Constructor signature MUST be `public <ClassName>(IMachine machine) : base(machine)`.
+- Inside `Reset()`, call `base.Reset();` first, then reset any local fields/timers/IRQs.
+- Define registers via `private enum Registers : long { ... }` and `Registers.<Name>.Define(this, resetValue)` inside `DefineRegisters()`.
 - Use `this.Log(LogLevel.Info, "...")` for important state transitions, never `Console.WriteLine`.
 - Do NOT inherit from or reference any existing vendor peripheral classes.
 
@@ -22,7 +23,7 @@ The test harness mounts up to 5 synthesized peripherals at these base addresses:
 
 ## Minimal C# Skeletons
 
-### 1. Register-based MMIO peripheral (`IDoubleWordPeripheral`)
+### 1. Register-based MMIO peripheral (`BasicDoubleWordPeripheral`)
 
 ```csharp
 using Antmicro.Renode.Core;
@@ -32,24 +33,18 @@ using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.Synthesized
 {
-    public class ExampleDevice : IDoubleWordPeripheral, IProvidesRegisterCollection<DoubleWordRegisterCollection>, IKnownSize
+    public class ExampleDevice : BasicDoubleWordPeripheral, IKnownSize
     {
-        public ExampleDevice(IMachine machine)
+        public ExampleDevice(IMachine machine) : base(machine)
         {
-            Registers = new DoubleWordRegisterCollection(this);
             DefineRegisters();
         }
 
-        public uint ReadDoubleWord(long offset) => Registers.Read(offset);
-        public void WriteDoubleWord(long offset, uint value) => Registers.Write(offset, value);
-        public void Reset() => Registers.Reset();
-
-        public DoubleWordRegisterCollection Registers { get; }
         public long Size => 0x400;
 
         private void DefineRegisters()
         {
-            Registers.Define(0x00, resetValue: 0x00000000)
+            Registers.CTRL.Define(this, resetValue: 0x00000000)
                 .WithFlag(0, out enableFlag, name: "EN")
                 .WithValueField(1, 7, out modeField, name: "MODE")
                 .WithReservedBits(8, 24);
@@ -57,6 +52,11 @@ namespace Antmicro.Renode.Peripherals.Synthesized
 
         private IFlagRegisterField enableFlag;
         private IValueRegisterField modeField;
+
+        private enum Registers : long
+        {
+            CTRL = 0x00,
+        }
     }
 }
 ```
@@ -76,17 +76,15 @@ using Antmicro.Renode.Peripherals.UART;
 
 namespace Antmicro.Renode.Peripherals.Synthesized
 {
-    public class ExampleUart : IUART, IDoubleWordPeripheral, IProvidesRegisterCollection<DoubleWordRegisterCollection>, IKnownSize
+    public class ExampleUart : BasicDoubleWordPeripheral, IUART, IKnownSize
     {
-        public ExampleUart(IMachine machine)
+        public ExampleUart(IMachine machine) : base(machine)
         {
             IRQ = new GPIO();
-            Registers = new DoubleWordRegisterCollection(this);
             DefineRegisters();
         }
 
         public GPIO IRQ { get; }
-        public DoubleWordRegisterCollection Registers { get; }
         public long Size => 0x400;
 
         public Bits StopBits => Bits.One;
@@ -110,12 +108,9 @@ namespace Antmicro.Renode.Peripherals.Synthesized
             CharReceived?.Invoke(value);
         }
 
-        public uint ReadDoubleWord(long offset) => Registers.Read(offset);
-        public void WriteDoubleWord(long offset, uint value) => Registers.Write(offset, value);
-
-        public void Reset()
+        public override void Reset()
         {
-            Registers.Reset();
+            base.Reset();
             rxByte = 0;
             rxReady = false;
             IRQ.Unset();
@@ -126,10 +121,16 @@ namespace Antmicro.Renode.Peripherals.Synthesized
             // Assert IRQ.Set(condition) based on status & interrupt enable bits
         }
 
-        private void DefineRegisters() { /* define from manual */ }
+        private void DefineRegisters() { /* Registers.SR.Define(this, ...); */ }
 
         private byte rxByte;
         private bool rxReady;
+
+        private enum Registers : long
+        {
+            SR = 0x00,
+            DR = 0x04,
+        }
     }
 }
 ```
@@ -147,12 +148,11 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Synthesized
 {
-    public class ExampleTimer : IDoubleWordPeripheral, IProvidesRegisterCollection<DoubleWordRegisterCollection>, IKnownSize
+    public class ExampleTimer : BasicDoubleWordPeripheral, IKnownSize
     {
-        public ExampleTimer(IMachine machine)
+        public ExampleTimer(IMachine machine) : base(machine)
         {
             IRQ = new GPIO();
-            Registers = new DoubleWordRegisterCollection(this);
             timer = new LimitTimer(machine.ClockSource, 72000000, this, "timer",
                 limit: 0xFFFF, direction: Direction.Ascending, enabled: false,
                 workMode: WorkMode.Periodic, eventEnabled: true);
@@ -161,15 +161,11 @@ namespace Antmicro.Renode.Peripherals.Synthesized
         }
 
         public GPIO IRQ { get; }
-        public DoubleWordRegisterCollection Registers { get; }
         public long Size => 0x400;
 
-        public uint ReadDoubleWord(long offset) => Registers.Read(offset);
-        public void WriteDoubleWord(long offset, uint value) => Registers.Write(offset, value);
-
-        public void Reset()
+        public override void Reset()
         {
-            Registers.Reset();
+            base.Reset();
             timer.Reset();
             IRQ.Unset();
         }
@@ -179,9 +175,14 @@ namespace Antmicro.Renode.Peripherals.Synthesized
             // Set status flag and call IRQ.Set(flag && irqEnable)
         }
 
-        private void DefineRegisters() { /* define from manual */ }
+        private void DefineRegisters() { /* Registers.CR1.Define(this, ...); */ }
 
         private readonly LimitTimer timer;
+
+        private enum Registers : long
+        {
+            CR1 = 0x00,
+        }
     }
 }
 ```

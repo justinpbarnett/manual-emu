@@ -32,3 +32,15 @@ def test_build_save_load_and_search(tmp_path: Path) -> None:
     formatted = loaded.format_excerpts(page_slice, max_chars=5000)
     assert "RM0008 Page 2" in formatted
     assert "TIMx_CR1" in formatted
+
+
+def test_toc_contents_page_is_deprioritized(tmp_path: Path) -> None:
+    manual = tmp_path / "toc_manual.txt"
+    manual.write_text(
+        "Contents\nUSART_SR ........................... 811\n"
+        "\f\n"
+        "27.6.1 Status register (USART_SR)\nOffset 0x00, reset 0x00C0. TXE bit 7.\n"
+    )
+    idx = build_index(manual)
+    hits = idx.search("USART_SR", max_pages=2)
+    assert hits[0].page == 2
