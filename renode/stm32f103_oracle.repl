@@ -1,0 +1,5 @@
+using "platforms/cpus/stm32f103.repl"
+
+// Provide backing storage for RCC registers so read-modify-write clock enables work cleanly
+rcc: Memory.MappedMemory @ sysbus 0x40021000
+    size: 0x400

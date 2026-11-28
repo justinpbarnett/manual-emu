@@ -1,0 +1,17 @@
+// Stripped Cortex-M3 core platform: CPU, Flash, SRAM, and NVIC only.
+// No vendor peripherals are present; synthesized C# models attach here.
+
+flash: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x20000000
+
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x10000000
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 72000000
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m3"
+    nvic: nvic
