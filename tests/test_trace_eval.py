@@ -90,3 +90,61 @@ def test_parse_real_renode_uint32_and_alias_lines() -> None:
         ("usart1", "write", 0x0C, 0x0),
         ("tim2", "write", 0x00, 0x1),
     ]
+
+
+def test_partial_uart_scoring_and_mmio_value_divergence() -> None:
+    oracle = RunResult(
+        firmware="02_gpio_blink_uart",
+        mode="oracle",
+        compiled=True,
+        timed_out=False,
+        exit_code=0,
+        uart_output="ODR=1 IDR=0\nBSRR_RST ODR=0\nGPIO_DONE\n",
+        log_text="\n".join(
+            [
+                "12:00:00.01 [INFO] gpioPortC: WriteUInt32 to 0x10, value 0x20000000",
+                "12:00:00.02 [INFO] gpioPortC: ReadUInt32 from 0x0C, returned 0x0",
+            ]
+        ),
+    )
+    worse = RunResult(
+        firmware="02_gpio_blink_uart",
+        mode="candidate",
+        compiled=True,
+        timed_out=False,
+        exit_code=0,
+        uart_output="ODR=1 IDR=1\nBSRR_RST ODR=1\nGPIO_DONE\n",
+        log_text="\n".join(
+            [
+                "12:00:00.01 [INFO] gpioc: WriteUInt32 to 0x10, value 0x20000000",
+                "12:00:00.02 [INFO] gpioc: ReadUInt32 from 0x0C, returned 0x2000",
+            ]
+        ),
+    )
+    better = RunResult(
+        firmware="02_gpio_blink_uart",
+        mode="candidate",
+        compiled=True,
+        timed_out=False,
+        exit_code=0,
+        uart_output="ODR=1 IDR=0\nBSRR_RST ODR=1\nGPIO_DONE\n",
+        log_text=worse.log_text,
+    )
+    exact = RunResult(
+        firmware="02_gpio_blink_uart",
+        mode="candidate",
+        compiled=True,
+        timed_out=False,
+        exit_code=0,
+        uart_output=oracle.uart_output,
+        log_text=oracle.log_text,
+    )
+
+    rep_worse = evaluate_run(oracle, worse)
+    rep_better = evaluate_run(oracle, better)
+    rep_exact = evaluate_run(oracle, exact)
+
+    assert rep_worse.score < rep_better.score < rep_exact.score == 1.0
+    assert "MMIO value mismatch at event 1 (gpioc read 0x0C)" in rep_worse.diagnosis
+    assert "expected 0x00000000, got 0x00002000" in rep_worse.diagnosis
+    assert "prev write: gpioc 0x10 <= 0x20000000" in rep_worse.diagnosis

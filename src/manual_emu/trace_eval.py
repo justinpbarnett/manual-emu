@@ -160,11 +160,43 @@ def _first_divergence(
     return "none"
 
 
+def _first_value_divergence(
+    oracle_events: list[MmioEvent], cand_events: list[MmioEvent]
+) -> str:
+    limit = min(len(oracle_events), len(cand_events))
+    last_write: MmioEvent | None = None
+    for i in range(limit):
+        oe = oracle_events[i]
+        ce = cand_events[i]
+        if (oe.peripheral, oe.op, oe.offset) == (ce.peripheral, ce.op, ce.offset) and (
+            oe.value != ce.value
+        ):
+            prev = (
+                f" (prev write: {last_write.peripheral} "
+                f"0x{last_write.offset:02X} <= 0x{last_write.value:08X})"
+                if last_write is not None
+                else ""
+            )
+            return (
+                f"MMIO value mismatch at event {i} ({ce.peripheral} {ce.op} "
+                f"0x{ce.offset:02X}): expected 0x{oe.value:08X}, got 0x{ce.value:08X}{prev}"
+            )
+        if ce.op == "write":
+            last_write = ce
+    return "none"
+
+
 def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
     """Compare a Candidate run against an Oracle run and produce a repair diagnosis."""
     expected_uart = oracle.uart_output.replace("\r\n", "\n")
     actual_uart = candidate.uart_output.replace("\r\n", "\n")
     uart_exact_match = candidate.compiled and (expected_uart == actual_uart)
+    if expected_uart == actual_uart:
+        uart_similarity = 1.0
+    elif not expected_uart or not actual_uart:
+        uart_similarity = 0.0
+    else:
+        uart_similarity = difflib.SequenceMatcher(None, expected_uart, actual_uart).ratio()
     uart_diff = "\n".join(
         difflib.unified_diff(
             expected_uart.splitlines(),
@@ -189,6 +221,7 @@ def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
         mmio_similarity = round(difflib.SequenceMatcher(None, oracle_seq, cand_seq).ratio(), 4)
 
     first_div = _first_divergence(oracle_seq, cand_seq)
+    first_val_div = _first_value_divergence(oracle_events, cand_events)
 
     score = 0.0
     if candidate.compiled:
@@ -197,6 +230,8 @@ def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
             score += 0.2
         if uart_exact_match:
             score += 0.5
+        else:
+            score += 0.4 * uart_similarity
         score += 0.2 * mmio_similarity
     score = round(score, 4)
 
@@ -216,6 +251,8 @@ def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
             diag_parts.append(
                 f"UART mismatch.\nExpected:\n{expected_uart!r}\nActual:\n{actual_uart!r}"
             )
+            if first_val_div != "none":
+                diag_parts.append(first_val_div)
         if first_div != "none":
             diag_parts.append(f"First MMIO divergence: {first_div}")
         if not diag_parts:
