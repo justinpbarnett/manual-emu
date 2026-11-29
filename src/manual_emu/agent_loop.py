@@ -161,6 +161,12 @@ def _build_user_prompt(
     )
 
 
+def _compile_error_count(attempt: CandidateAttempt) -> int:
+    return sum(
+        max(1, len(r.diagnosis.splitlines()) - 1) for r in attempt.reports if not r.compiled
+    )
+
+
 def evaluate_candidate_files(
     candidate_files: dict[str, str],
     active_specs: list[FirmwareSpec],
@@ -290,6 +296,7 @@ def synthesize_curriculum(
 
     # Resume state if present
     best_files: dict[str, str] = {p.name: p.read_text() for p in sorted(best_dir.glob("*.cs"))}
+    working_files: dict[str, str] = dict(best_files)
     state = (
         json.loads(state_path.read_text())
         if state_path.exists()
@@ -317,7 +324,7 @@ def synthesize_curriculum(
             spec=target_spec,
             contract_text=contract_text,
             index=index,
-            best_files=best_files,
+            best_files=working_files,
             last_reports=last_reports,
         )
         check_text(SYSTEM_PROMPT + "\n" + user_prompt, label=f"round_{round_num}_prompt")
@@ -331,7 +338,7 @@ def synthesize_curriculum(
                         round_num,
                         user_prompt,
                         allowed,
-                        best_files,
+                        working_files,
                         active_specs,
                         oracles,
                         active_runner,
@@ -349,7 +356,7 @@ def synthesize_curriculum(
                     round_num,
                     user_prompt,
                     allowed,
-                    best_files,
+                    working_files,
                     active_specs,
                     oracles,
                     active_runner,
@@ -363,7 +370,15 @@ def synthesize_curriculum(
         state["completion_tokens"] += sum(a.completion_tokens for a in attempts)
 
         valid = [a for a in attempts if a.error is None]
-        valid.sort(key=lambda a: (not a.regressed, a.all_passed, a.total_score), reverse=True)
+        valid.sort(
+            key=lambda a: (
+                not a.regressed,
+                a.all_passed,
+                a.total_score,
+                -_compile_error_count(a),
+            ),
+            reverse=True,
+        )
 
         accepted = False
         winner = valid[0] if valid else attempts[0]
@@ -373,10 +388,19 @@ def synthesize_curriculum(
             and (winner.all_passed or winner.total_score > state["best_score"])
         ):
             accepted = True
-            best_files.update(winner.files_changed)
+            best_files = {**working_files, **winner.files_changed}
+            working_files = dict(best_files)
             for fname, code in best_files.items():
                 (best_dir / fname).write_text(code)
             state["best_score"] = winner.total_score
+        elif (
+            valid
+            and not winner.regressed
+            and winner.files_changed
+            and not all(r.compiled for r in winner.reports)
+        ):
+            # Keep closest-to-compiling candidate visible so next round fixes errors iteratively.
+            working_files = {**working_files, **winner.files_changed}
 
         if winner.reports:
             last_reports = winner.reports
@@ -387,6 +411,7 @@ def synthesize_curriculum(
                     state["passed_stages"].append(spec.name)
             state["stage_idx"] += 1
             state["best_score"] = 0.0  # reset score baseline for next curriculum stage
+            working_files = dict(best_files)
             last_reports = []
 
         record = {

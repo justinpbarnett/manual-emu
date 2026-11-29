@@ -35,6 +35,8 @@ Use these exact verified signatures from Renode `DoubleWordRegisterExtensions` (
   `.WithValueField(offset, width, writeCallback: (_, v) => ..., valueProviderCallback: _ => ..., name: "DR")`
 - **Never use `.WithBits(...)`** — it does not exist; use `.WithValueField`, `.WithFlag`, `.WithTag`, or `.WithReservedBits`.
 - **In `Reset()`**, call `base.Reset();` first and only reset your own private fields, timers, and `IRQ.Unset();` (do NOT manually overwrite register fields after `base.Reset()`, which already restores every register's `resetValue`).
+- **Field types:** `IFlagRegisterField.Value` is `bool` (never use the field object itself as a `bool`); `IValueRegisterField.Value` is `ulong` (cast `(uint)field.Value` when needed); `writeCallback` receives `(_, ulong val)` (cast `(uint)val` or `(byte)val`).
+- **Never call `.Write(...)`, `.IsSet(...)`, or `.WithFlagSet(...)`** on fields or registers — read/assign `.Value` or store state in private `uint`/`bool` fields.
 - **Bit numbers:** Double-check every bit position against the `Bit N <NAME>:` lines in the RM0008 excerpts.
 
 ## Minimal C# Skeletons

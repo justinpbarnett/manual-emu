@@ -210,3 +210,99 @@ def test_synthesize_curriculum_repairs_and_advances(tmp_path: Path) -> None:
     assert history[0]["accepted"] is True
     assert history[1]["passed_stages"] == ["01_uart_hello"]
     assert history[2]["passed_stages"] == ["01_uart_hello", "02_gpio_blink_uart"]
+
+
+def test_compile_failure_keeps_working_code_and_prefers_fewer_errors(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    manual = tmp_path / "manual.md"
+    manual.write_text("# USART1\nUSART_SR 0x00\n")
+    index = build_index(manual)
+
+    oracles = {
+        "01_uart_hello": RunResult(
+            firmware="01_uart_hello",
+            mode="oracle",
+            compiled=True,
+            timed_out=False,
+            exit_code=0,
+            uart_output="HELLO STM32\n",
+            log_text="12:00:00.01 [INFO] usart1: WriteDoubleWord to 0x04, value 0x48\n",
+        ),
+    }
+
+    class RepairLLM:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        def complete(
+            self,
+            system: str,
+            user: str,
+            temperature: float = 0.2,
+            max_tokens: int = 4096,
+        ) -> LLMResponse:
+            self.prompts.append(user)
+            if "THREE_ERRS" not in user and "ONE_ERR" not in user:
+                code = "THREE_ERRS" if temperature <= 0.21 else "ONE_ERR"
+            else:
+                code = "ALL_OK"
+            return LLMResponse(
+                content=f"```csharp\n// FILE: SynUsart1.cs\n// {code}\n```",
+                prompt_tokens=10,
+                completion_tokens=10,
+            )
+
+    def runner(spec: FirmwareSpec, generated_dir: Path, work_dir: Path) -> RunResult:
+        text = (generated_dir / "SynUsart1.cs").read_text()
+        if "THREE_ERRS" in text:
+            return RunResult(
+                firmware=spec.name,
+                mode="candidate",
+                compiled=False,
+                timed_out=False,
+                exit_code=0,
+                uart_output="",
+                log_text="",
+                compile_errors=["e1", "e2", "e3"],
+            )
+        if "ONE_ERR" in text:
+            return RunResult(
+                firmware=spec.name,
+                mode="candidate",
+                compiled=False,
+                timed_out=False,
+                exit_code=0,
+                uart_output="",
+                log_text="",
+                compile_errors=["e1"],
+            )
+        return RunResult(
+            firmware=spec.name,
+            mode="candidate",
+            compiled=True,
+            timed_out=False,
+            exit_code=0,
+            uart_output="HELLO STM32\n",
+            log_text=oracles["01_uart_hello"].log_text,
+        )
+
+    client = RepairLLM()
+    ckpt = tmp_path / "ckpt_err"
+    state = synthesize_curriculum(
+        repo_root=repo_root,
+        index=index,
+        oracles=oracles,
+        client=client,
+        checkpoint_dir=ckpt,
+        stages=("01_uart_hello",),
+        max_rounds=2,
+        parallel=2,
+        runner=runner,
+    )
+    assert state["passed_stages"] == ["01_uart_hello"]
+    assert "ONE_ERR" in client.prompts[2]
+    assert "NOT YET IMPLEMENTED" not in client.prompts[2].split("SynUsart1.cs")[1]
+    history = [json.loads(line) for line in (ckpt / "history.jsonl").read_text().splitlines()]
+    assert history[0]["accepted"] is False
+    assert history[0]["winner_idx"] == 1
+    assert history[1]["accepted"] is True
