@@ -160,30 +160,47 @@ def _first_divergence(
     return "none"
 
 
-def _first_value_divergence(
-    oracle_events: list[MmioEvent], cand_events: list[MmioEvent]
-) -> str:
-    limit = min(len(oracle_events), len(cand_events))
-    last_write: MmioEvent | None = None
-    for i in range(limit):
-        oe = oracle_events[i]
-        ce = cand_events[i]
-        if (oe.peripheral, oe.op, oe.offset) == (ce.peripheral, ce.op, ce.offset) and (
-            oe.value != ce.value
-        ):
-            prev = (
-                f" (prev write: {last_write.peripheral} "
-                f"0x{last_write.offset:02X} <= 0x{last_write.value:08X})"
-                if last_write is not None
-                else ""
-            )
-            return (
-                f"MMIO value mismatch at event {i} ({ce.peripheral} {ce.op} "
-                f"0x{ce.offset:02X}): expected 0x{oe.value:08X}, got 0x{ce.value:08X}{prev}"
-            )
-        if ce.op == "write":
-            last_write = ce
-    return "none"
+def _value_divergences_by_peripheral(
+    oracle_events: list[MmioEvent],
+    cand_events: list[MmioEvent],
+    max_per_peripheral: int = 3,
+) -> list[str]:
+    oracle_by_p: dict[str, list[MmioEvent]] = {}
+    cand_by_p: dict[str, list[MmioEvent]] = {}
+    for ev in oracle_events:
+        oracle_by_p.setdefault(ev.peripheral, []).append(ev)
+    for ev in cand_events:
+        cand_by_p.setdefault(ev.peripheral, []).append(ev)
+
+    lines: list[str] = []
+    for p, ora_list in oracle_by_p.items():
+        cand_list = cand_by_p.get(p)
+        if not cand_list:
+            continue
+        last_write: MmioEvent | None = None
+        seen_keys: set[tuple[str, int]] = set()
+        emitted = 0
+        for oe, ce in zip(ora_list, cand_list, strict=False):
+            if (oe.op, oe.offset) == (ce.op, ce.offset) and oe.value != ce.value:
+                key = (ce.op, ce.offset)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    prev = (
+                        f" (prev write: {last_write.peripheral} "
+                        f"0x{last_write.offset:02X} <= 0x{last_write.value:08X})"
+                        if last_write is not None
+                        else ""
+                    )
+                    lines.append(
+                        f"MMIO value mismatch ({ce.peripheral} {ce.op} "
+                        f"0x{ce.offset:02X}): expected 0x{oe.value:08X}, got 0x{ce.value:08X}{prev}"
+                    )
+                    emitted += 1
+                    if emitted >= max_per_peripheral:
+                        break
+            if ce.op == "write":
+                last_write = ce
+    return lines
 
 
 def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
@@ -221,7 +238,7 @@ def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
         mmio_similarity = round(difflib.SequenceMatcher(None, oracle_seq, cand_seq).ratio(), 4)
 
     first_div = _first_divergence(oracle_seq, cand_seq)
-    first_val_div = _first_value_divergence(oracle_events, cand_events)
+    val_divs = _value_divergences_by_peripheral(oracle_events, cand_events)
 
     score = 0.0
     if candidate.compiled:
@@ -251,8 +268,9 @@ def evaluate_run(oracle: RunResult, candidate: RunResult) -> EvalReport:
             diag_parts.append(
                 f"UART mismatch.\nExpected:\n{expected_uart!r}\nActual:\n{actual_uart!r}"
             )
-            if first_val_div != "none":
-                diag_parts.append(first_val_div)
+            if uart_diff:
+                diag_parts.append(f"UART diff:\n{uart_diff}")
+            diag_parts.extend(val_divs)
         if first_div != "none":
             diag_parts.append(f"First MMIO divergence: {first_div}")
         if not diag_parts:

@@ -149,10 +149,14 @@ def _build_user_prompt(
     queries = _build_queries(spec, last_reports)
     seen_pages: dict[int, object] = {}
     for q in queries:
-        for page in index.search(q, max_pages=2):
+        hits = index.search(q, max_pages=2)
+        for page in hits:
             seen_pages[page.page] = page
-    pages = sorted(seen_pages.values(), key=lambda p: p.page)[:8]
-    manual_excerpts = index.format_excerpts(pages, max_chars=14000)
+        if hits:
+            for cont in index.get_pages(hits[0].page, hits[0].page + 1):
+                seen_pages[cont.page] = cont
+    pages = sorted(seen_pages.values(), key=lambda p: p.page)[:10]
+    manual_excerpts = index.format_excerpts(pages, max_chars=18000)
 
     target_files = sorted(_allowed_files_for_spec(spec))
     current_code = []

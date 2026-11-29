@@ -195,6 +195,7 @@ namespace Antmicro.Renode.Peripherals.Synthesized
 
         private void DefineRegisters() { /* Registers.CR1.Define(this, ...); */ }
 
+        // LimitTimer properties: timer.Divider (ulong, >=1), timer.Limit (ulong), timer.Value (ulong), timer.Enabled (bool)
         private readonly LimitTimer timer;
 
         private enum Registers : long
