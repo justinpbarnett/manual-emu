@@ -296,7 +296,7 @@ def synthesize_curriculum(
         else {
             "round": 0,
             "stage_idx": 0,
-            "best_score": -1.0,
+            "best_score": 0.0,
             "passed_stages": [],
             "prompt_tokens": 0,
             "completion_tokens": 0,
@@ -386,7 +386,7 @@ def synthesize_curriculum(
                 if spec.name not in state["passed_stages"]:
                     state["passed_stages"].append(spec.name)
             state["stage_idx"] += 1
-            state["best_score"] = -1.0  # reset score baseline for next curriculum stage
+            state["best_score"] = 0.0  # reset score baseline for next curriculum stage
             last_reports = []
 
         record = {

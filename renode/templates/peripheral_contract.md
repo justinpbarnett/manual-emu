@@ -21,6 +21,22 @@ The test harness mounts up to 5 synthesized peripherals at these base addresses:
 4. `SynUsart1` (`SynUsart1.cs`) @ `sysbus <0x40013800, +0x400>`, `IRQ -> nvic@37`
 5. `SynTim2` (`SynTim2.cs`) @ `sysbus <0x40000000, +0x400>`, `IRQ -> nvic@28`
 
+## Renode Register Builder Overload Rules
+
+Use these exact verified signatures from Renode `DoubleWordRegisterExtensions` (`BasicDoubleWordPeripheral`):
+- **Read-write with `out` field:**
+  `.WithFlag(bit, out myFlag, name: "FLAG")`
+  `.WithValueField(offset, width, out myField, name: "FIELD")`
+- **Explicit `FieldMode` WITH `out` (`out` MUST come BEFORE `FieldMode`, otherwise `error CS1615`):**
+  `.WithFlag(bit, out myFlag, FieldMode.Read, name: "FLAG")`
+  `.WithValueField(offset, width, out myField, FieldMode.Read, name: "FIELD")`
+- **Callbacks WITHOUT `out`:**
+  `.WithFlag(bit, FieldMode.Read, valueProviderCallback: _ => ready, name: "READY")`
+  `.WithValueField(offset, width, writeCallback: (_, v) => ..., valueProviderCallback: _ => ..., name: "DR")`
+- **Never use `.WithBits(...)`** — it does not exist; use `.WithValueField`, `.WithFlag`, `.WithTag`, or `.WithReservedBits`.
+- **In `Reset()`**, call `base.Reset();` first and only reset your own private fields, timers, and `IRQ.Unset();` (do NOT manually overwrite register fields after `base.Reset()`, which already restores every register's `resetValue`).
+- **Bit numbers:** Double-check every bit position against the `Bit N <NAME>:` lines in the RM0008 excerpts.
+
 ## Minimal C# Skeletons
 
 ### 1. Register-based MMIO peripheral (`BasicDoubleWordPeripheral`)
