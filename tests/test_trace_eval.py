@@ -148,3 +148,10 @@ def test_partial_uart_scoring_and_mmio_value_divergence() -> None:
     assert "MMIO value mismatch at event 1 (gpioc read 0x0C)" in rep_worse.diagnosis
     assert "expected 0x00000000, got 0x00002000" in rep_worse.diagnosis
     assert "prev write: gpioc 0x10 <= 0x20000000" in rep_worse.diagnosis
+
+
+def test_extract_compile_errors_catches_missing_device() -> None:
+    from manual_emu.renode_runner import _extract_compile_errors
+
+    errs = _extract_compile_errors("No such command or device: sysbus.usart1\n", "", "")
+    assert errs == ["No such command or device: sysbus.usart1"]

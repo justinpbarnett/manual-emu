@@ -25,7 +25,7 @@ class LLMClient(Protocol):
         system: str,
         user: str,
         temperature: float = 0.2,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
     ) -> LLMResponse: ...
 
 
@@ -49,7 +49,7 @@ class OpenAICompatClient:
         system: str,
         user: str,
         temperature: float = 0.2,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
     ) -> LLMResponse:
         resp = self._client.chat.completions.create(
             model=self.model,

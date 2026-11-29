@@ -38,6 +38,11 @@ Rules:
 - Derive every register offset, reset value, bit position, and hardware behavior ONLY from the
   provided reference manual excerpts and runtime execution feedback.
 - NEVER reference any vendor-specific built-in peripheral classes.
+- Keep each C# file concise: group simple config/enable registers as single 32-bit fields
+  (`.WithValueField(0, 32, ...)`) instead of 16 separate per-pin/per-bit fields unless bit-level
+  callbacks are needed.
+- You only need to output files you are creating or modifying; unchanged files shown under
+  Current Best Peripherals are preserved automatically.
 - Return complete, compilable C# files, each preceded by a `// FILE: <Name>.cs` marker inside a
   ```csharp code block. Output ONLY the code blocks, with concise code and no prose explanations.
 """
@@ -85,6 +90,22 @@ def _default_runner(
     stripped_repl = repo_root / "renode" / "stm32f103_stripped.repl"
 
     def _run(spec: FirmwareSpec, generated_dir: Path, work_dir: Path) -> RunResult:
+        missing = [
+            PERIPHERAL_MOUNT_SPEC[k][0]
+            for k in spec.peripherals
+            if not (generated_dir / PERIPHERAL_MOUNT_SPEC[k][0]).exists()
+        ]
+        if missing:
+            return RunResult(
+                firmware=spec.name,
+                mode="candidate",
+                compiled=False,
+                timed_out=False,
+                exit_code=1,
+                uart_output="",
+                log_text="",
+                compile_errors=[f"Missing required peripheral file(s): {', '.join(missing)}"],
+            )
         out_repl = work_dir / f"{spec.name}.candidate.repl"
         cs_files = build_candidate_platform(
             generated_dir=generated_dir,
@@ -397,6 +418,7 @@ def synthesize_curriculum(
             valid
             and not winner.regressed
             and winner.files_changed
+            and state["best_score"] == 0.0
             and not all(r.compiled for r in winner.reports)
         ):
             # Keep closest-to-compiling candidate visible so next round fixes errors iteratively.

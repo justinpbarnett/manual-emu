@@ -99,7 +99,11 @@ ORACLE_PERIPHERAL_NAMES: dict[str, str] = {
     "tim2": "timer2",
 }
 
-_CS_ERROR_RE = re.compile(r"(error CS\d+:|Compilation error|Could not compile|Exception)", re.I)
+_CS_ERROR_RE = re.compile(
+    r"(error CS\d+:|Compilation error|Could not compile|"
+    r"No such command or device|Could not find|Exception)",
+    re.I,
+)
 _CS_LOC_RE = re.compile(r"([^\s:]+\.cs)\((\d+),\d+\):")
 
 
@@ -277,9 +281,7 @@ def run_renode(
     uart_output = uart_log.read_text(errors="ignore") if uart_log.exists() else ""
     log_text = renode_log.read_text(errors="ignore") if renode_log.exists() else ""
     compile_errors = _extract_compile_errors(stdout, stderr, log_text)
-    compiled = (exit_code == 0 or timed_out) and not any(
-        "CS" in err or "compile" in err.lower() for err in compile_errors
-    )
+    compiled = (exit_code == 0 or timed_out) and not compile_errors
 
     return RunResult(
         firmware=spec.name,
