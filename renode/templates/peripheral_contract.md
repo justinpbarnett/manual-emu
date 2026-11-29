@@ -120,7 +120,8 @@ namespace Antmicro.Renode.Peripherals.Synthesized
             UpdateInterrupts();
         }
 
-        // Call this when firmware writes a byte to the TX data register
+        // Call this when firmware writes a byte to the TX data register.
+        // Note: CharReceived?.Invoke(value) completes synchronously in Renode, so TX-empty/TX-complete flags should remain true after a TX write (never clear them permanently without a timer).
         protected void TransmitByte(byte value)
         {
             CharReceived?.Invoke(value);

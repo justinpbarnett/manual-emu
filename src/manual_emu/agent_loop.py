@@ -145,6 +145,7 @@ def _build_user_prompt(
     index: ManualIndex,
     best_files: dict[str, str],
     last_reports: list[EvalReport],
+    last_regressed: bool = False,
 ) -> str:
     queries = _build_queries(spec, last_reports)
     seen_pages: dict[int, object] = {}
@@ -166,6 +167,14 @@ def _build_user_prompt(
         else:
             current_code.append(f"// FILE: {fname} (NOT YET IMPLEMENTED)")
 
+    new_files = [f for f in target_files if f not in best_files]
+    stage_focus = (
+        f"Primary new file(s) to implement now: {', '.join(new_files)}. "
+        "Leave already-working peripherals unchanged unless diagnostics point to them.\n"
+        if new_files and best_files
+        else ""
+    )
+
     diag_lines = [
         f"### {r.firmware} (score={r.score:.3f}, uart_match={r.uart_exact_match})\n{r.diagnosis}"
         for r in last_reports
@@ -173,10 +182,17 @@ def _build_user_prompt(
     diagnostics = (
         "\n\n".join(diag_lines) if diag_lines else "Initial synthesis round — no prior runs yet."
     )
+    if last_regressed:
+        diagnostics = (
+            "REGRESSION WARNING: Your previous edit broke an already-passing benchmark. "
+            "Do NOT break already-passing peripherals "
+            "(only edit files required for the active stage).\n\n" + diagnostics
+        )
 
     return (
         f"## Active Benchmark Stage: {spec.name}\n"
-        f"Target peripheral files: {', '.join(target_files)}\n\n"
+        f"Target peripheral files: {', '.join(target_files)}\n"
+        f"{stage_focus}\n"
         f"## Renode C# Contract\n{contract_text}\n\n"
         f"## Reference Manual Excerpts\n{manual_excerpts}\n\n"
         f"## Current Best Peripherals\n" + "\n\n".join(current_code) + "\n\n"
@@ -335,6 +351,7 @@ def synthesize_curriculum(
         }
     )
     last_reports: list[EvalReport] = []
+    last_regressed = False
 
     while state["round"] < max_rounds and state["stage_idx"] < len(stages):
         state["round"] += 1
@@ -351,6 +368,7 @@ def synthesize_curriculum(
             index=index,
             best_files=working_files,
             last_reports=last_reports,
+            last_regressed=last_regressed,
         )
         check_text(SYSTEM_PROMPT + "\n" + user_prompt, label=f"round_{round_num}_prompt")
 
@@ -430,6 +448,7 @@ def synthesize_curriculum(
 
         if winner.reports:
             last_reports = winner.reports
+        last_regressed = bool(winner.regressed)
 
         if winner.all_passed:
             for spec in active_specs:
@@ -439,6 +458,7 @@ def synthesize_curriculum(
             state["best_score"] = 0.0  # reset score baseline for next curriculum stage
             working_files = dict(best_files)
             last_reports = []
+            last_regressed = False
 
         record = {
             "round": round_num,
