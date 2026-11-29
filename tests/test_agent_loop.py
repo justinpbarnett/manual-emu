@@ -76,6 +76,28 @@ def test_parse_csharp_files_multi_file() -> None:
     assert "class SynRcc" in parsed["SynRcc.cs"]
 
 
+def test_parse_csharp_files_strips_separate_fences_and_unclosed_fallback() -> None:
+    text = (
+        "// FILE: SynRcc.cs\n"
+        "```csharp\n"
+        "public class SynRcc {}\n"
+        "```\n\n"
+        "// FILE: SynUsart1.cs\n"
+        "```csharp\n"
+        "public class SynUsart1 {}\n"
+        "```\n"
+    )
+    parsed = parse_csharp_files(text, allowed_files={"SynRcc.cs", "SynUsart1.cs"})
+    assert set(parsed.keys()) == {"SynRcc.cs", "SynUsart1.cs"}
+    for code in parsed.values():
+        assert "```" not in code
+        assert code.startswith("public class ")
+
+    pure_unclosed = "// FILE: SynUsart1.cs\n```csharp\npublic class SynUsart1 {}\n"
+    parsed_fallback = parse_csharp_files(pure_unclosed, allowed_files={"SynUsart1.cs"})
+    assert parsed_fallback == {"SynUsart1.cs": "public class SynUsart1 {}\n"}
+
+
 def test_synthesize_curriculum_repairs_and_advances(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     manual = tmp_path / "manual.md"
