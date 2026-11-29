@@ -100,6 +100,7 @@ ORACLE_PERIPHERAL_NAMES: dict[str, str] = {
 }
 
 _CS_ERROR_RE = re.compile(r"(error CS\d+:|Compilation error|Could not compile|Exception)", re.I)
+_CS_LOC_RE = re.compile(r"([^\s:]+\.cs)\((\d+),\d+\):")
 
 
 @dataclass
@@ -200,6 +201,14 @@ def _extract_compile_errors(stdout: str, stderr: str, log_text: str) -> list[str
                 stripped = line.strip()
                 if stripped not in errors:
                     errors.append(stripped)
+                    loc = _CS_LOC_RE.search(stripped)
+                    if loc:
+                        cs_path = Path(loc.group(1))
+                        lineno = int(loc.group(2))
+                        if cs_path.is_file():
+                            cs_lines = cs_path.read_text(errors="ignore").splitlines()
+                            if 1 <= lineno <= len(cs_lines):
+                                errors.append(f"  -> Line {lineno}: {cs_lines[lineno - 1].strip()}")
     return errors[:25]
 
 
